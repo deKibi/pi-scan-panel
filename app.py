@@ -619,19 +619,13 @@ def print_file_with_lock(file_path: Path) -> tuple[str, str]:
 
 
 def create_safe_upload_filename(original_filename: str) -> str | None:
-    safe_name = secure_filename(original_filename)
-    if not safe_name:
-        return None
-
-    path = Path(safe_name)
+    path = Path(original_filename)
     suffix = path.suffix.lower()
     if suffix not in PRINT_FILE_EXTENSIONS:
         return None
 
-    stem = re.sub(r"[^A-Za-z0-9_.-]+", "-", path.stem).strip("-") or "upload"
-    stem = stem[:80]
-    timestamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    return f"upload-{timestamp}-{stem}{suffix}"
+    stem = secure_filename(path.stem)[:80] or "document"
+    return f"upload-{secrets.token_hex(16)}-{stem}{suffix}"
 
 
 def is_allowed_upload(filename: str, mime_type: str) -> bool:
@@ -654,7 +648,17 @@ def save_uploaded_print_file() -> tuple[Path | None, str | None]:
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     upload_path = UPLOAD_DIR / upload_filename
-    uploaded_file.save(upload_path)
+    destination = upload_path.open("xb")
+    try:
+        with destination:
+            uploaded_file.save(destination)
+        if upload_path.stat().st_size == 0:
+            upload_path.unlink()
+            return None, "Файл порожній. Оберіть документ для друку."
+    except OSError:
+        upload_path.unlink(missing_ok=True)
+        raise
+
     return upload_path, None
 
 
@@ -791,6 +795,7 @@ def render_home(
             "rotation": "none",
         },
         busy=command_lock.locked(),
+        max_upload_mb=MAX_UPLOAD_MB,
         filename=filename,
         **context,
     )
@@ -1178,12 +1183,33 @@ def print_scan(filename: str) -> str | Response:
 
 @app.route("/print-upload", methods=["POST"])
 @login_required
-def print_upload() -> str:
-    upload_path, error = save_uploaded_print_file()
-    if error or upload_path is None:
-        return render_home(message=error or "Не вдалося завантажити файл.", message_type="error")
+def print_upload() -> str | Response:
+    try:
+        upload_path, error = save_uploaded_print_file()
+    except OSError:
+        return render_home(
+            message="Не вдалося зберегти файл для друку. Спробуйте ще раз.",
+            message_type="error",
+        )
 
-    message, message_type = print_file_with_lock(upload_path)
+    if error or upload_path is None:
+        return render_home(
+            message=error or "Не вдалося завантажити файл.",
+            message_type="error",
+        )
+
+    try:
+        message, message_type = print_file_with_lock(upload_path)
+    finally:
+        try:
+            upload_path.unlink(missing_ok=True)
+        except OSError:
+            app.logger.exception("Не вдалося видалити тимчасовий файл друку.")
+
+    if message_type == "success":
+        flash(message, message_type)
+        return redirect(url_for("index"), code=303)
+
     return render_home(message=message, message_type=message_type)
 
 

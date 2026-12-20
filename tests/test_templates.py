@@ -103,6 +103,34 @@ class TemplateTests(unittest.TestCase):
         self.assert_base_layout(html)
         self.assertIn("Кошик порожній.", html)
 
+    def test_home_has_print_dialog_before_scan_form(self) -> None:
+        self.authenticate()
+        with patch.object(panel, "MAX_UPLOAD_MB", 7):
+            html = self.page("/")
+        self.assertLess(
+            html.index('id="print-upload-open"'),
+            html.index('class="scan-form"'),
+        )
+        self.assertIn('aria-controls="print-upload-dialog"', html)
+        self.assertIn('<dialog class="print-upload-dialog"', html)
+        self.assertIn(
+            'action="/print-upload" enctype="multipart/form-data"', html
+        )
+        self.assertIn('type="file" name="upload"', html)
+        self.assertIn('aria-describedby="print-upload-hint" required', html)
+        self.assertIn("до 7 МБ", html)
+        self.assertIn("Увесь документ, один примірник на A4.", html)
+        self.assertIn("Роздрукувати", html)
+
+    def test_print_submit_is_disabled_when_command_is_busy(self) -> None:
+        self.authenticate()
+        with panel.command_lock:
+            html = self.page("/")
+        form = html.split('class="print-upload-form"', 1)[1]
+        form = form.split("</form>", 1)[0]
+        self.assertIn('<button type="submit" disabled>', form)
+        self.assertIn("Сканер або принтер зайнятий", form)
+
     def test_populated_trash_retains_preview_and_actions(self) -> None:
         self.authenticate()
         entry_id = "20260801T120000000000Z-0000000000000000"

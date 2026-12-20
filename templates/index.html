@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
+<button class="print-upload-open" id="print-upload-open" type="button" aria-haspopup="dialog" aria-controls="print-upload-dialog">Друк файла</button>
 <form class="scan-form" method="post" action="{{ url_for('index') }}">
   <div class="grid">
     <label>
@@ -51,6 +52,23 @@
 </form>
 <div id="last-scan-actions">{% include "_last_scan.html" %}</div>
 <p class="hint">A4, область сканування 210 × 297 мм. Файли зберігаються локально на Raspberry Pi.</p>
+<dialog class="print-upload-dialog" id="print-upload-dialog" aria-labelledby="print-upload-heading" aria-describedby="print-upload-hint">
+  <div class="print-upload-heading">
+    <h2 id="print-upload-heading">Друк документа</h2>
+    <button class="print-upload-close" id="print-upload-close" type="button" aria-label="Закрити вікно друку" autofocus>×</button>
+  </div>
+  <form class="print-upload-form" method="post" action="{{ url_for('print_upload') }}" enctype="multipart/form-data">
+    <label>
+      Оберіть файл із вашого пристрою
+      <input type="file" name="upload" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-describedby="print-upload-hint" required>
+    </label>
+    <p class="hint" id="print-upload-hint">PDF, PNG або JPG, до {{ max_upload_mb }} МБ. Увесь документ, один примірник на A4.</p>
+    <button type="submit" {% if busy %}disabled{% endif %}>
+      {% if busy %}Сканер або принтер зайнятий{% else %}Роздрукувати{% endif %}
+    </button>
+    <p class="scan-status" id="print-upload-status" role="status" aria-live="polite"></p>
+  </form>
+</dialog>
 <div class="printer-status" id="printer-status" data-status-url="{{ url_for('printer_status') }}" aria-live="polite">Завантажуємо статус принтера...</div>
 <div class="scan-list-heading">
   <h2 id="file-list-heading" tabindex="-1">Скани</h2>
@@ -59,7 +77,9 @@
 <div id="file-list" data-page="{{ page }}" data-per-page="{{ per_page }}">
   {% include "_scan_list.html" %}
 </div>
-<script>
+<script type="module">
+  import { lockScroll } from "{{ url_for('static', filename='scroll-lock.js') }}";
+
   window.addEventListener("load", () => {
     const printerStatus = document.querySelector("#printer-status");
     fetch(printerStatus.dataset.statusUrl, { cache: "no-store" })
@@ -85,6 +105,72 @@
     scanButton.disabled = true;
     scanButton.textContent = "Сканування триває...";
     scanStatus.textContent = "Сканер почав роботу. Не закривайте сторінку до завершення.";
+  });
+
+  const printForm = document.querySelector(".print-upload-form");
+  const printButton = printForm.querySelector("button[type='submit']");
+  const printStatus = document.querySelector("#print-upload-status");
+  const printDialog = document.querySelector("#print-upload-dialog");
+  const printOpen = document.querySelector("#print-upload-open");
+  const printClose = document.querySelector("#print-upload-close");
+  const initialPrintDisabled = printButton.disabled;
+  const initialPrintText = printButton.textContent;
+  let printSubmitting = false;
+  let unlockPrintScroll = null;
+  let printBackdropPointer = false;
+
+  printOpen.addEventListener("click", () => {
+    if (printDialog.open) return;
+    unlockPrintScroll = lockScroll();
+    try {
+      printDialog.showModal();
+    } catch (error) {
+      unlockPrintScroll();
+      unlockPrintScroll = null;
+      throw error;
+    }
+  });
+
+  printClose.addEventListener("click", () => printDialog.close());
+  printDialog.addEventListener("close", () => {
+    if (unlockPrintScroll) unlockPrintScroll();
+    unlockPrintScroll = null;
+    printOpen.focus({ preventScroll: true });
+  });
+
+  function outsidePrintDialog(event) {
+    const bounds = printDialog.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom;
+  }
+
+  printDialog.addEventListener("pointerdown", (event) => {
+    printBackdropPointer = event.target === printDialog && outsidePrintDialog(event);
+  });
+  printDialog.addEventListener("click", (event) => {
+    if (printBackdropPointer && event.target === printDialog && outsidePrintDialog(event)) {
+      printDialog.close();
+    }
+    printBackdropPointer = false;
+  });
+
+  printForm.addEventListener("submit", (event) => {
+    if (printSubmitting) {
+      event.preventDefault();
+      return;
+    }
+    printSubmitting = true;
+    printButton.disabled = true;
+    printButton.textContent = "Передаємо файл на друк…";
+    printStatus.textContent = "Не закривайте сторінку до завершення передачі.";
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    printSubmitting = false;
+    printButton.disabled = initialPrintDisabled;
+    printButton.textContent = initialPrintText;
+    printStatus.textContent = "";
   });
 
 </script>
