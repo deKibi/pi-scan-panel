@@ -103,14 +103,17 @@ class TemplateTests(unittest.TestCase):
         self.assert_base_layout(html)
         self.assertIn("Кошик порожній.", html)
 
-    def test_home_has_print_dialog_before_scan_form(self) -> None:
+    def test_home_print_button_precedes_scan_submit(self) -> None:
         self.authenticate()
         with patch.object(panel, "MAX_UPLOAD_MB", 7):
             html = self.page("/")
-        self.assertLess(
-            html.index('id="print-upload-open"'),
-            html.index('class="scan-form"'),
-        )
+        scan_form = html.split('class="scan-form"', 1)[1]
+        scan_form = scan_form.split("</form>", 1)[0]
+        print_position = scan_form.index('id="print-upload-open"')
+        self.assertLess(scan_form.index('name="rotation"'), print_position)
+        self.assertLess(print_position, scan_form.index('<button type="submit"'))
+        self.assertIn('id="print-upload-open" type="button"', scan_form)
+        self.assertIn(">Друк з файлу</button>", scan_form)
         self.assertIn('aria-controls="print-upload-dialog"', html)
         self.assertIn('<dialog class="print-upload-dialog"', html)
         self.assertIn(

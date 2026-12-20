@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 
 {% block content %}
-<button class="print-upload-open" id="print-upload-open" type="button" aria-haspopup="dialog" aria-controls="print-upload-dialog">Друк файла</button>
 <form class="scan-form" method="post" action="{{ url_for('index') }}">
   <div class="grid">
     <label>
@@ -45,6 +44,7 @@
       </select>
     </label>
   </div>
+  <button class="print-upload-open" id="print-upload-open" type="button" aria-haspopup="dialog" aria-controls="print-upload-dialog">Друк з файлу</button>
   <button type="submit" {% if busy %}disabled{% endif %}>
     {% if busy %}Сканер або принтер зайнятий{% else %}Сканувати{% endif %}
   </button>
