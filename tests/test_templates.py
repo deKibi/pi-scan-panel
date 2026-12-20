@@ -103,6 +103,37 @@ class TemplateTests(unittest.TestCase):
         self.assert_base_layout(html)
         self.assertIn("Кошик порожній.", html)
 
+    def test_home_print_button_precedes_scan_submit(self) -> None:
+        self.authenticate()
+        with patch.object(panel, "MAX_UPLOAD_MB", 7):
+            html = self.page("/")
+        scan_form = html.split('class="scan-form"', 1)[1]
+        scan_form = scan_form.split("</form>", 1)[0]
+        print_position = scan_form.index('id="print-upload-open"')
+        self.assertLess(scan_form.index('name="rotation"'), print_position)
+        self.assertLess(print_position, scan_form.index('<button type="submit"'))
+        self.assertIn('id="print-upload-open" type="button"', scan_form)
+        self.assertIn(">Друк з файлу</button>", scan_form)
+        self.assertIn('aria-controls="print-upload-dialog"', html)
+        self.assertIn('<dialog class="print-upload-dialog"', html)
+        self.assertIn(
+            'action="/print-upload" enctype="multipart/form-data"', html
+        )
+        self.assertIn('type="file" name="upload"', html)
+        self.assertIn('aria-describedby="print-upload-hint" required', html)
+        self.assertIn("до 7 МБ", html)
+        self.assertIn("Увесь документ, один примірник на A4.", html)
+        self.assertIn("Роздрукувати", html)
+
+    def test_print_submit_is_disabled_when_command_is_busy(self) -> None:
+        self.authenticate()
+        with panel.command_lock:
+            html = self.page("/")
+        form = html.split('class="print-upload-form"', 1)[1]
+        form = form.split("</form>", 1)[0]
+        self.assertIn('<button type="submit" disabled>', form)
+        self.assertIn("Сканер або принтер зайнятий", form)
+
     def test_populated_trash_retains_preview_and_actions(self) -> None:
         self.authenticate()
         entry_id = "20260801T120000000000Z-0000000000000000"
